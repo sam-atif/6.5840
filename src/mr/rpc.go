@@ -44,7 +44,6 @@ type GetTaskReply struct {
 type ReportTaskReply struct{}
 
 type ReportTaskArgs struct {
-	Task  TaskType
-	State TaskState
-	Id    int
+	Task TaskType
+	Id   int
 }

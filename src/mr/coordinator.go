@@ -64,6 +64,7 @@ func (c *Coordinator) GetTask(args *GetTaskArgs, reply *GetTaskReply) error {
 			reply.NReduce = c.nReduce
 			reply.NMap = len(c.mapTasks)
 			c.reduceTasks[id].state = InProgress
+			c.reduceTasks[id].startTime = time.Now()
 			return nil
 		} else if task.state == InProgress {
 			isInProgress = true
@@ -77,11 +78,15 @@ func (c *Coordinator) GetTask(args *GetTaskArgs, reply *GetTaskReply) error {
 	return nil
 }
 
-// an example RPC handler.
-//
-// the RPC argument and reply types are defined in rpc.go.
-func (c *Coordinator) Example(args *ExampleArgs, reply *ExampleReply) error {
-	reply.Y = args.X + 1
+func (c *Coordinator) ReportTask(args *ReportTaskArgs, reply *ReportTaskReply) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch args.Task {
+	case Map:
+		c.mapTasks[args.Id].state = Done
+	case Reduce:
+		c.reduceTasks[args.Id].state = Done
+	}
 	return nil
 }
 

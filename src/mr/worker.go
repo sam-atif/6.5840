@@ -50,6 +50,7 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 				time.Sleep(time.Second)
 			case Map:
 				doMap(reply, mapf)
+				reportTask(reply)
 			}
 		} else {
 			fmt.Printf("call failed!\n")
@@ -60,6 +61,17 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 	// uncomment to send the Example RPC to the coordinator.
 	//CallExample()
 
+}
+
+func reportTask(reply GetTaskReply) {
+	args := ReportTaskArgs{}
+	reportReply := ReportTaskReply{}
+	args.Id = reply.Id
+	args.Task = Map
+	ok := call("Coordinator.ReportTask", &args, &reportReply)
+	if !ok {
+		fmt.Printf("call failed!\n")
+	}
 }
 
 func doMap(reply GetTaskReply, mapf func(string, string) []KeyValue) {
