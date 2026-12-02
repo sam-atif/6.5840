@@ -1,11 +1,14 @@
 package mr
 
-import "fmt"
-import "log"
-import "net/rpc"
-import "hash/fnv"
-import "os"
-
+import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"log"
+	"net/rpc"
+	"os"
+	"time"
+)
 
 // Map functions return a slice of KeyValue.
 type KeyValue struct {
@@ -23,7 +26,6 @@ func ihash(key string) int {
 
 var coordSockName string // socket for coordinator
 
-
 // main/mrworker.go calls this function.
 func Worker(sockname string, mapf func(string, string) []KeyValue,
 	reducef func(string, []string) string) {
@@ -32,9 +34,58 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 
 	// Your worker implementation here.
 
-	// uncomment to send the Example RPC to the coordinator.
-	// CallExample()
+	for {
+		args := GetTaskArgs{}
 
+		reply := GetTaskReply{}
+
+		ok := call("Coordinator.GetTask", &args, &reply)
+		if ok {
+			fmt.Printf("%+v\n", reply)
+			switch reply.Task {
+			case Exit:
+				fmt.Printf("exit!\n")
+				return
+			case Wait:
+				time.Sleep(time.Second)
+			case Map:
+				doMap(reply, mapf)
+			}
+		} else {
+			fmt.Printf("call failed!\n")
+			break
+		}
+	}
+
+	// uncomment to send the Example RPC to the coordinator.
+	//CallExample()
+
+}
+
+func doMap(reply GetTaskReply, mapf func(string, string) []KeyValue) {
+	content, err := os.ReadFile(reply.FileName)
+	checkError(err)
+	kv := mapf(reply.FileName, string(content))
+
+	buckets := make([][]KeyValue, reply.NReduce)
+	for _, v := range kv {
+		bucket := ihash(v.Key) % reply.NReduce
+		buckets[bucket] = append(buckets[bucket], v)
+	}
+
+	for b, v := range buckets {
+		f, err := os.Create(fmt.Sprintf("mr-%d-%d", reply.Id, b))
+		checkError(err)
+		err = json.NewEncoder(f).Encode(v)
+		checkError(err)
+		f.Close()
+	}
+}
+
+func checkError(e error) {
+	if e != nil {
+		panic(e)
+	}
 }
 
 // example function to show how to make an RPC call to the coordinator.
