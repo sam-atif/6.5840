@@ -1,12 +1,14 @@
 package mr
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"log"
 	"net/rpc"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -41,15 +43,18 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 
 		ok := call("Coordinator.GetTask", &args, &reply)
 		if ok {
-			fmt.Printf("%+v\n", reply)
+			//fmt.Printf("%+v\n", reply)
 			switch reply.Task {
 			case Exit:
-				fmt.Printf("exit!\n")
+				//fmt.Printf("exit!\n")
 				return
 			case Wait:
 				time.Sleep(time.Second)
 			case Map:
 				doMap(reply, mapf)
+				reportTask(reply)
+			case Reduce:
+				doReduce(reply, reducef)
 				reportTask(reply)
 			}
 		} else {
@@ -57,17 +62,51 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 			break
 		}
 	}
+}
 
-	// uncomment to send the Example RPC to the coordinator.
-	//CallExample()
+func doReduce(reply GetTaskReply, reducef func(string, []string) string) {
+	var kv []KeyValue
+	for i := 0; i < reply.NMap; i++ {
+		file, err := os.Open(fmt.Sprintf("mr-%d-%d", i, reply.BucketId))
+		checkError(err)
+		var tmp []KeyValue
+		err = json.NewDecoder(file).Decode(&tmp)
+		checkError(err)
+		kv = append(kv, tmp...)
+		file.Close()
+	}
 
+	slices.SortFunc(kv, func(a, b KeyValue) int {
+		return cmp.Compare(a.Key, b.Key)
+	})
+
+	i := 0
+	f, err := os.CreateTemp(".", fmt.Sprintf("tmp-mr-out-%d", reply.BucketId))
+	checkError(err)
+	for i < len(kv) {
+		j := i + 1
+		for j < len(kv) && kv[j].Key == kv[i].Key {
+			j++
+		}
+		values := []string{}
+		for k := i; k < j; k++ {
+			values = append(values, kv[k].Value)
+		}
+		output := reducef(kv[i].Key, values)
+		fmt.Fprintf(f, "%v %v\n", kv[i].Key, output)
+		i = j
+	}
+	err = f.Close()
+	checkError(err)
+	err = os.Rename(f.Name(), fmt.Sprintf("mr-out-%d", reply.BucketId))
+	checkError(err)
 }
 
 func reportTask(reply GetTaskReply) {
 	args := ReportTaskArgs{}
 	reportReply := ReportTaskReply{}
 	args.Id = reply.Id
-	args.Task = Map
+	args.Task = reply.Task
 	ok := call("Coordinator.ReportTask", &args, &reportReply)
 	if !ok {
 		fmt.Printf("call failed!\n")
@@ -86,44 +125,20 @@ func doMap(reply GetTaskReply, mapf func(string, string) []KeyValue) {
 	}
 
 	for b, v := range buckets {
-		f, err := os.Create(fmt.Sprintf("mr-%d-%d", reply.Id, b))
+		f, err := os.CreateTemp(".", fmt.Sprintf("tmp-mr-%d-%d", reply.Id, b))
 		checkError(err)
 		err = json.NewEncoder(f).Encode(v)
 		checkError(err)
-		f.Close()
+		err = f.Close()
+		checkError(err)
+		err = os.Rename(f.Name(), fmt.Sprintf("mr-%d-%d", reply.Id, b))
+		checkError(err)
 	}
 }
 
 func checkError(e error) {
 	if e != nil {
 		panic(e)
-	}
-}
-
-// example function to show how to make an RPC call to the coordinator.
-//
-// the RPC argument and reply types are defined in rpc.go.
-func CallExample() {
-
-	// declare an argument structure.
-	args := ExampleArgs{}
-
-	// fill in the argument(s).
-	args.X = 99
-
-	// declare a reply structure.
-	reply := ExampleReply{}
-
-	// send the RPC request, wait for the reply.
-	// the "Coordinator.Example" tells the
-	// receiving server that we'd like to call
-	// the Example() method of struct Coordinator.
-	ok := call("Coordinator.Example", &args, &reply)
-	if ok {
-		// reply.Y should be 100.
-		fmt.Printf("reply.Y %v\n", reply.Y)
-	} else {
-		fmt.Printf("call failed!\n")
 	}
 }
 

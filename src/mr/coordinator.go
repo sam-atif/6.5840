@@ -40,7 +40,7 @@ func (c *Coordinator) GetTask(args *GetTaskArgs, reply *GetTaskReply) error {
 	defer c.mu.Unlock()
 	isInProgress := false
 	for id, task := range c.mapTasks {
-		if task.state == Idle {
+		if task.state == Idle || (task.state == InProgress && time.Since(task.startTime) > 10*time.Second) {
 			reply.Id = id
 			reply.Task = Map
 			reply.FileName = task.fileName
@@ -57,7 +57,7 @@ func (c *Coordinator) GetTask(args *GetTaskArgs, reply *GetTaskReply) error {
 		return nil
 	}
 	for id, task := range c.reduceTasks {
-		if task.state == Idle {
+		if task.state == Idle || (task.state == InProgress && time.Since(task.startTime) > 10*time.Second) {
 			reply.Id = id
 			reply.Task = Reduce
 			reply.BucketId = id
@@ -105,10 +105,16 @@ func (c *Coordinator) server(sockname string) {
 // main/mrcoordinator.go calls Done() periodically to find out
 // if the entire job has finished.
 func (c *Coordinator) Done() bool {
-	ret := false
-
+	ret := true
+	c.mu.Lock()
 	// Your code here.
-
+	for _, t := range c.reduceTasks {
+		if t.state != Done {
+			ret = false
+			break
+		}
+	}
+	c.mu.Unlock()
 	return ret
 }
 
