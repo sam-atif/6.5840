@@ -1,17 +1,19 @@
 package lock
 
 import (
-	"6.5840/kvtest1"
+	"6.5840/kvsrv1/rpc"
+	kvtest "6.5840/kvtest1"
 )
 
 type Lock struct {
-	// IKVClerk is a go interface for k/v clerks: the interface hides
-	// the specific Clerk type of ck but promises that ck supports
-	// Put and Get.  The tester passes the clerk in when calling
-	// MakeLock().
-	ck kvtest.IKVClerk
-	// You may add code here
+	ck       kvtest.IKVClerk
+	lockName string
 }
+
+const (
+	Released = "Released"
+	Acquired = "Acquired"
+)
 
 // The tester calls MakeLock() and passes in a k/v clerk; your code can
 // perform a Put or Get by calling lk.ck.Put() or lk.ck.Get().
@@ -20,15 +22,35 @@ type Lock struct {
 // lockname argument; locks with different names should be
 // independent.
 func MakeLock(ck kvtest.IKVClerk, lockname string) *Lock {
-	lk := &Lock{ck: ck}
+	lk := &Lock{ck: ck, lockName: lockname}
 	// You may add code here
 	return lk
 }
 
 func (lk *Lock) Acquire() {
-	// Your code here
+	for {
+		status, version, err := lk.ck.Get(lk.lockName)
+		if (err == rpc.OK && status == Released) || err == rpc.ErrNoKey {
+			err := lk.ck.Put(lk.lockName, Acquired, version)
+			if err == rpc.OK {
+				break
+			}
+		}
+	}
 }
 
 func (lk *Lock) Release() {
-	// Your code here
+	for {
+		status, version, err := lk.ck.Get(lk.lockName)
+		if err == rpc.OK && status == Acquired {
+			err := lk.ck.Put(lk.lockName, Released, version)
+			if err == rpc.OK {
+				break
+			}
+		} else if err != rpc.ErrNoKey {
+			continue
+		} else {
+			break
+		}
+	}
 }
