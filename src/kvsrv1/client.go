@@ -33,8 +33,8 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 	// You will have to modify this function.
 	args := rpc.GetArgs{}
 	args.Key = key
-	reply := rpc.GetReply{}
 	for {
+		reply := rpc.GetReply{}
 		ok := ck.clnt.Call(ck.server, "KVServer.Get", &args, &reply)
 		if ok {
 			return reply.Value, reply.Version, reply.Err
